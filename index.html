@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="강아지 인형 헤롱이를 내 책상 위에 3D로 불러옵니다. 걷고, 뛰고, 날아요." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐶</text></svg>" />
+    <title>책상 위 헤롱이</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>책상 위 헤롱이</h1>
+      <p id="message" role="status"></p>
+      <button type="button" id="retry" hidden>다시 불러오기</button>
+
+      <section id="stage">
+        <header>
+          <h2 id="name">헤롱이</h2>
+          <p id="intro">황금빛 털에 분홍 리본을 단 강아지 인형이에요. 귀를 펄럭이면 하늘을 날 수도 있대요.</p>
+        </header>
+
+        <model-viewer
+          id="viewer"
+          alt="헤롱이 3D 모델"
+          ar
+          ar-modes="scene-viewer quick-look"
+          ar-placement="floor"
+          camera-controls
+          camera-orbit="35deg 75deg auto"
+          interaction-prompt="none"
+          touch-action="pan-y"
+          shadow-intensity="1"
+          tone-mapping="aces"
+        >
+          <span slot="ar-button"></span>
+        </model-viewer>
+
+        <fieldset id="moves" disabled>
+          <legend class="sr-only">동작</legend>
+          <button type="button" id="move-idle" aria-pressed="true">쉬기</button>
+          <button type="button" id="move-walk" aria-pressed="false">걷기</button>
+          <button type="button" id="move-run" aria-pressed="false">뛰기</button>
+          <button type="button" id="move-fly" aria-pressed="false">날기</button>
+        </fieldset>
+
+        <button type="button" id="ar" hidden>내 공간에서 보기</button>
+        <p id="ar-simple" hidden>
+          이 기기에서는 간단한 AR로 열려요. 안드로이드는 앉아서 쉬는 헤롱이만, 아이폰은 서 있는 모습으로 멈춘 헤롱이만 보여요.
+          걷기·뛰기·날기는 안드로이드 Chrome의 AR에서 볼 수 있어요.
+        </p>
+        <p id="ar-note" hidden>
+          이 기기나 브라우저에서는 AR을 쓸 수 없어요. 휴대폰의 Chrome(안드로이드)이나 Safari(아이폰)로 열어 보세요.
+        </p>
+
+        <dl>
+          <div><dt>크기</dt><dd>앉은 키 약 55cm</dd></div>
+          <div><dt>특기</dt><dd>귀를 펄럭여 날기</dd></div>
+        </dl>
+      </section>
+
+      <footer>헤롱이 3D 모델은 인형 사진을 보고 Blender로 만들었어요. 공룡 시대 배경 그림은 AI로 만들었어요.</footer>
+    </main>
+
+    <div id="ar-ui" hidden>
+      <div class="ar-bar ar-top">
+        <strong id="ar-name"></strong>
+        <button type="button" id="ar-place"></button>
+        <button type="button" id="ar-exit">나가기</button>
+      </div>
+      <p id="ar-message" role="status"></p>
+      <div class="ar-bar ar-bottom">
+        <button type="button" id="ar-here" hidden>바로 앞에 놓기</button>
+        <div id="ar-tools" hidden>
+          <button type="button" id="ar-size"></button>
+          <button type="button" id="ar-again">다시 놓기</button>
+        </div>
+        <div id="ar-moves" hidden>
+          <button type="button" id="ar-idle" aria-pressed="true"></button>
+          <button type="button" id="ar-walk" aria-pressed="false"></button>
+          <button type="button" id="ar-run" aria-pressed="false"></button>
+          <button type="button" id="ar-fly" aria-pressed="false"></button>
+        </div>
+      </div>
+      <div class="ar-bar" id="ar-safety" role="alertdialog" aria-modal="true" aria-labelledby="ar-safety-text" hidden>
+        <p id="ar-safety-text">
+          공룡 시대에서는 주변이 보이지 않아요. <b>앉거나 제자리에 서서 폰만 돌려 보세요.</b> 걸어 다니면 다칠 수 있어요.
+        </p>
+        <button type="button" id="ar-safety-yes">알겠어요, 갈래요</button>
+        <button type="button" id="ar-safety-no">안 갈래요</button>
+      </div>
+    </div>
+  </body>
+</html>

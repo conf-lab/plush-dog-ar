@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>AR 장면 시험(개발 서버 전용, 배포되지 않음)</title>
+<style>body { margin: 0; background: repeating-linear-gradient(45deg, #9a9, #9a9 20px, #aba 20px, #aba 40px); }</style>
+<script type="module">
+  import * as THREE from 'three';
+  import { Stage } from '/src/ar/stage.ts';
+  import { HERONGI } from '/src/herongi.ts';
+  const q = new URLSearchParams(location.search);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.append(renderer.domElement);
+  const stage = new Stage(renderer);
+  const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.03, 200);
+  await stage.load();
+  if (q.get('mode') === 'era') {
+    await stage.loadEra();
+    cam.position.set(0, 1.4, 0);
+    stage.enterEra(cam.position, 0, 0);
+  } else {
+    cam.position.set(0, 0.6, 0.2);
+    stage.putAt(new THREE.Vector3(0, 0, -0.3), cam.position, 0);
+  }
+  window.sim = { stage, cam, THREE, renderer, HERONGI,
+    gap() { const a = stage.actor; return Math.abs(Math.hypot(cam.position.x - a.center.x, cam.position.z - a.center.z) - a.radius) - HERONGI.rMax * a.scale; },
+    step(seconds, dt = 1 / 30) { for (let t = 0; t < seconds - 1e-9; t += dt) stage.update(dt, cam.position); renderer.render(stage.scene, cam); },
+    aim(x, y, z) { cam.lookAt(x, y, z); renderer.render(stage.scene, cam); },
+    look(yaw, pitch) { cam.rotation.set((pitch * Math.PI) / 180, (yaw * Math.PI) / 180, 0, 'YXZ'); renderer.render(stage.scene, cam); } };
+  document.title = 'ready';
+</script>

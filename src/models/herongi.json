@@ -1,0 +1,31 @@
+{
+  "sitHeight": 0.55,
+  "standLength": 0.8737,
+  "flyLift": 0.165,
+  "rMax": 1.2701,
+  "reachMeasured": 0.8447,
+  "hipsMoveMax": 0.1986,
+  "clips": {
+    "idle": {
+      "frames": 144,
+      "seconds": 6.0,
+      "speed": 0.0
+    },
+    "walk": {
+      "frames": 19,
+      "seconds": 0.7917,
+      "speed": 0.255
+    },
+    "run": {
+      "frames": 12,
+      "seconds": 0.5,
+      "speed": 0.8075
+    },
+    "fly": {
+      "frames": 24,
+      "seconds": 1.0,
+      "speed": 0.7
+    }
+  },
+  "glbSha256": "f76c51d6c377adf25789887ae1b2d8a2deb85243246e1e89a6972eebfcfa34e6"
+}
