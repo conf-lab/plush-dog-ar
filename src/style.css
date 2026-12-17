@@ -23,7 +23,7 @@ button:disabled { opacity: 0.6; cursor: wait; }
 #name:focus { outline: none; }
 #intro { margin: 0 0 12px; color: var(--muted); }
 model-viewer { width: 100%; height: min(46vh, 400px); background: var(--panel); border-radius: 16px; }
-#moves { border: 0; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; min-width: 0; }
+#moves { border: 0; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; min-width: 0; }
 #moves button { padding: 10px 4px; }
 #ar { width: 100%; padding: 16px; font-size: 1.125rem; }
 #ar-note { color: var(--muted); font-size: 0.9rem; }
@@ -45,7 +45,11 @@ footer { margin-top: 32px; color: var(--muted); font-size: 0.8125rem; }
 .ar-bottom { padding: 8px 12px max(16px, env(safe-area-inset-bottom)); display: grid; gap: 8px; }
 #ar-tools { display: flex; gap: 8px; justify-content: center; }
 #ar-tools button { padding: 8px 14px; }
-#ar-moves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#ar-moves { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+#ar-moves button { padding-inline: 2px; min-width: 0; }
+.ar-heart { position: absolute; transform: translate(-50%, -50%); font-size: 32px; pointer-events: none; animation: ar-heart 0.9s ease-out forwards; }
+@keyframes ar-heart { from { opacity: 1; transform: translate(-50%, -50%) scale(0.6); } to { opacity: 0; transform: translate(-50%, -160%) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .ar-heart { animation: none; } }
 #ar-ui #ar-moves button[aria-pressed="true"] { background: #8a3b12; }
 #ar-safety { position: absolute; inset: auto 16px 30%; padding: 20px; border-radius: 16px; background: rgb(20 26 20 / 0.94); display: grid; gap: 10px; }
 #ar-safety p { margin: 0; }

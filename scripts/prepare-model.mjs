@@ -1,19 +1,20 @@
-// Blender가 만든 헤롱이 GLB를 휴대폰용으로 줄이고, 설계(9~14절)가 요구하는 조건을 점검한다.
+// Blender가 뼈대를 넣은 헤롱이 GLB를 정리하고, 설계(9~14절, 23~24절)가 요구하는 조건을 점검한다.
 // 사용: node scripts/prepare-model.mjs [원본.glb] [model.json] [출력 폴더]
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, textureCompress } from '@gltf-transform/functions';
-import sharp from 'sharp';
+import { dedup, prune } from '@gltf-transform/functions';
 import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [src = 'work/out/herongi.glb', meta = 'work/out/model.json', outDir = 'src/models'] = process.argv.slice(2);
+const [src = 'work/out2/herongi.glb', meta = 'work/out2/model.json', outDir = 'src/models'] = process.argv.slice(2);
 // 시험용으로 PREP_LIMIT_BYTES로 줄일 수만 있다(늘릴 수는 없음).
 const MAX_BYTES = 3 * 1024 * 1024;
 const testLimit = Number(process.env.PREP_LIMIT_BYTES);
 const LIMIT = Number.isSafeInteger(testLimit) && testLimit > 0 ? Math.min(testLimit, MAX_BYTES) : MAX_BYTES;
-const CLIPS = ['idle', 'walk', 'run', 'fly'];
+// 첫 클립이 쉬기여야 Scene Viewer가 앉은 모습을 보여 준다. 쓰다듬기(pet)·손(pawL·pawR)은 제자리 클립.
+const CLIPS = ['idle', 'walk', 'run', 'fly', 'pet', 'pawL', 'pawR'];
+const STILL = ['idle', 'pet', 'pawL', 'pawR'];
 
 const fail = (m) => {
   throw new Error(m);
@@ -34,13 +35,8 @@ for (const a of root.listAnimations()) {
   for (const c of a.listChannels()) if (!c.getTargetNode()) fail(`대상 뼈가 없는 키: ${a.getName()} ${c.getTargetPath()}`);
 }
 
-// 색·노멀 모두 JPEG(Scene Viewer가 읽는 형식). 메시 압축은 쓰지 않는다.
-await doc.transform(
-  dedup(),
-  textureCompress({ encoder: sharp, targetFormat: 'jpeg', slots: /^baseColor/, pattern: /^fur/, quality: 88 }),
-  textureCompress({ encoder: sharp, targetFormat: 'jpeg', slots: /^normal/, pattern: /^fur/, quality: 92 }),
-  prune(),
-);
+// 털 텍스처는 Blender가 이미 1024 JPEG로 썼으므로 다시 압축하지 않는다(화질 손실 방지). 메시 압축도 쓰지 않는다.
+await doc.transform(dedup(), prune());
 
 // 첫 동작이 쉬기여야 Scene Viewer가 앉은 모습을 보여 준다(설계 12절).
 // Blender는 이름순(fly 먼저)으로 쓰므로, 같은 내용의 동작을 CLIPS 순서대로 새로 만들고 옛것은 버린다.
@@ -133,11 +129,13 @@ for (const k of ['sitHeight', 'standLength', 'flyLift', 'rMax', 'reachMeasured',
 if (Math.abs(m.sitHeight - 0.55) > 0.01) fail(`앉은 키가 0.55m가 아닙니다: ${m.sitHeight}`);
 if (Math.abs(m.flyLift - 0.3 * m.sitHeight) > 1e-3) fail(`날기 부양이 앉은 키의 30%가 아닙니다: ${m.flyLift}`);
 if (m.rMax < m.reachMeasured) fail(`외곽 상한이 실제 돌출보다 작습니다: ${m.rMax} < ${m.reachMeasured}`);
+// 현실 모드 최소 거리에 쓰는 수평 돌출(설계 23.2): 0보다 크고 Rmax 이하.
+if (!(Number.isFinite(m.reachH) && m.reachH > 0 && m.reachH <= m.rMax)) fail(`reachH가 이상합니다: ${m.reachH}`);
 let hipsMove = 0;
 for (const a of root.listAnimations()) {
   const name = a.getName();
   const clip = m.clips?.[name];
-  const okSpeed = clip && Number.isFinite(clip.speed) && (name === 'idle' ? clip.speed === 0 : clip.speed > 0);
+  const okSpeed = clip && Number.isFinite(clip.speed) && (STILL.includes(name) ? clip.speed === 0 : clip.speed > 0);
   if (!okSpeed || !Number.isFinite(clip.seconds) || clip.seconds <= 0) fail(`model.json 동작 정보가 잘못됐습니다: ${name}`);
   let end = 0;
   for (const s of a.listSamplers()) end = Math.max(end, s.getInput().getMax([])[0]);
@@ -157,6 +155,20 @@ for (const a of root.listAnimations()) {
 }
 if (!Number.isFinite(hipsMove) || Math.abs(hipsMove - m.hipsMoveMax) > 2e-3) fail(`골반 이동 최대가 다릅니다: GLB ${hipsMove}, model.json ${m.hipsMoveMax}`);
 if (root.listMeshes().some((x) => x.listPrimitives().some((p) => p.listTargets().length))) fail('모프 타깃은 받지 않습니다.');
+
+// 터치 캡슐(설계 24.1): 뼈 이름은 three.js가 정리한 이름(. : / [ ] 제거)과 같아야 하고, 부위마다 하나 이상.
+const PARTS = ['head', 'body', 'ear', 'front', 'hind', 'tail'];
+// 앱(Actor)은 스킨 메시 skeleton.bones에서 찾으므로, 노드 전체가 아니라 스킨의 관절(joints)에 있어야 한다.
+const skins = root.listSkins();
+if (skins.length !== 1) fail(`스킨이 하나가 아닙니다: ${skins.length}`);
+const boneNames = new Set(skins[0].listJoints().map((n) => n.getName().replace(/[.:/[\]]/g, '')));
+if (!Array.isArray(m.touch) || m.touch.length === 0) fail('터치 캡슐이 없습니다.');
+for (const c of m.touch) {
+  const vec = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  if (!boneNames.has(c.bone) || !PARTS.includes(c.part) || !vec(c.a) || !vec(c.b) || !(Number.isFinite(c.r) && c.r > 0 && c.r < 0.5))
+    fail(`터치 캡슐이 잘못됐습니다: ${JSON.stringify(c)}`);
+}
+for (const p of PARTS) if (!m.touch.some((c) => c.part === p)) fail(`터치 캡슐이 없는 부위: ${p}`);
 
 for (const t of root.listTextures()) {
   if (!['image/jpeg', 'image/png'].includes(t.getMimeType()) || (t.getName().startsWith('fur') && t.getMimeType() !== 'image/jpeg') || Math.max(...t.getSize()) > 1024) fail(`텍스처가 줄지 않았습니다: ${t.getName()} ${t.getMimeType()}`);

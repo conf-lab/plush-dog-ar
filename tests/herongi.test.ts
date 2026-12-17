@@ -3,16 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Flight } from '../src/ar/flight';
 import { LostTimer } from '../src/ar/lost';
-import { clearance, elevation, ERA_MARGIN, ERA_MAX_ANGLE, eraPath, realMargin, realPath, SAFE_DISTANCE, scaleFor, SIZES } from '../src/ar/stage';
-import { ERA_SIT, FLY_ERA, FLY_REAL, HERONGI, LABELS, MOTIONS } from '../src/herongi';
+import {
+  circleThrough,
+  clearance,
+  elevation,
+  ERA_MARGIN,
+  ERA_MAX_ANGLE,
+  eraPath,
+  REAL_MARGIN,
+  realNearest,
+  realPath,
+  SAFE_DISTANCE,
+  scaleFor,
+  SIZES,
+} from '../src/ar/stage';
+import { CLIPS, ERA_SIT, FLY_ERA, FLY_REAL, HERONGI, LABELS, MOTIONS } from '../src/herongi';
 
 
 describe('헤롱이 데이터', () => {
   it('model.json 값을 그대로 쓴다', () => {
     expect(HERONGI.sitHeight).toBe(meta.sitHeight);
     expect(HERONGI.rMax).toBe(meta.rMax);
+    expect(HERONGI.reachH).toBe(meta.reachH);
     expect(HERONGI.flyLift).toBe(meta.flyLift);
     for (const m of ['walk', 'run', 'fly'] as const) expect(HERONGI.speed[m]).toBe(meta.clips[m].speed);
+    for (const c of CLIPS) expect(HERONGI.seconds[c]).toBe(meta.clips[c].seconds);
   });
 
   it('실제 크기는 앉은 키 55cm, 날기 클립은 앉은 키의 30%를 띄워 둔다', () => {
@@ -20,21 +35,33 @@ describe('헤롱이 데이터', () => {
     expect(HERONGI.flyLift).toBeCloseTo(0.3 * HERONGI.sitHeight, 3);
   });
 
-  it('동작은 쉬기·걷기·뛰기·날기 네 가지이고 포효하기는 없다', () => {
+  it('동작 버튼은 쉬기·걷기·뛰기·날기, 클립은 여기에 쓰다듬기·왼손·오른손(쉬기가 맨 앞)', () => {
     expect(MOTIONS).toEqual(['idle', 'walk', 'run', 'fly']);
     expect(Object.values(LABELS)).toEqual(['쉬기', '걷기', '뛰기', '날기']);
-    expect(Object.keys(meta.clips)).toEqual(['idle', 'walk', 'run', 'fly']);
+    expect(CLIPS).toEqual(['idle', 'walk', 'run', 'fly', 'pet', 'pawL', 'pawR']);
+    expect(Object.keys(meta.clips)).toEqual(CLIPS);
   });
 
-  it('쉬기는 제자리, 나머지는 걷기 < 뛰기 순으로 빠르다', () => {
-    expect(HERONGI.speed.idle).toBe(0);
+  it('쉬기·쓰다듬기·손은 제자리, 걷기 < 뛰기 순으로 빠르다', () => {
+    for (const c of ['idle', 'pet', 'pawL', 'pawR'] as const) expect(HERONGI.speed[c]).toBe(0);
     expect(HERONGI.speed.walk).toBeGreaterThan(0);
     expect(HERONGI.speed.run).toBeGreaterThan(HERONGI.speed.walk);
     expect(HERONGI.speed.fly).toBeGreaterThan(0);
   });
 
-  it('외곽 상한은 실제로 잰 최대 돌출보다 크다', () => {
+  it('외곽 상한은 실제로 잰 최대 돌출보다 크고, reachH는 0보다 크고 상한 이하', () => {
     expect(meta.rMax).toBeGreaterThanOrEqual(meta.reachMeasured);
+    expect(HERONGI.reachH).toBeGreaterThan(0);
+    expect(HERONGI.reachH).toBeLessThanOrEqual(HERONGI.rMax);
+  });
+
+  it('터치 캡슐은 부위 6개를 모두 덮는다', () => {
+    const parts = new Set(HERONGI.touch.map((c) => c.part));
+    for (const p of ['head', 'body', 'ear', 'front', 'hind', 'tail']) expect(parts.has(p)).toBe(true);
+    for (const c of HERONGI.touch) {
+      expect(c.r).toBeGreaterThan(0);
+      expect(c.bone).not.toMatch(/[.:/[\]]/);
+    }
   });
 });
 
@@ -50,29 +77,54 @@ describe('현실 모드 길', () => {
   const camera = new Vector3(0, 1.4, 0);
   for (const size of SIZES) {
     const sit = size.sit ?? HERONGI.sitHeight;
-    it(`${size.label}: 바로 앞에 놓아도 보는 사람과 여유 ${realMargin(sit)}m 이상`, () => {
-      const p = realPath(new Vector3(0, 0.7, -0.1), camera, sit, 0);
-      expect(clearance(p.nearest, p.scale)).toBeGreaterThanOrEqual(realMargin(sit) - 1e-9);
-      // 원의 가장 가까운 점까지의 수평 거리 = nearest
+    it(`${size.label}: 바로 앞에 놓아도 최소 거리(reachH × 배율 + ${REAL_MARGIN}m)만큼 떨어진다`, () => {
+      const p = realPath(new Vector3(0, 0.7, -0.1), camera, sit);
+      expect(p.nearest).toBeCloseTo(HERONGI.reachH * p.scale + REAL_MARGIN);
+      expect(p.distance).toBeCloseTo(p.nearest);
+      // 원의 가장 가까운 점까지의 수평 거리 = distance
       const centerDist = Math.hypot(p.center.x - camera.x, p.center.z - camera.z);
-      expect(centerDist - p.radius).toBeCloseTo(p.nearest);
+      expect(centerDist - p.radius).toBeCloseTo(p.distance);
+      expect(p.radius).toBeCloseTo(HERONGI.standLength * p.scale * 0.5);
       expect(p.hmax).toBeCloseTo(sit * FLY_REAL);
     });
   }
 
-  it('여유 기준: 실제 크기·1m는 0.5m, 30cm·15cm는 0.15m', () => {
-    expect(realMargin(1)).toBe(0.5);
-    expect(realMargin(HERONGI.sitHeight)).toBe(0.5);
-    expect(realMargin(0.3)).toBe(0.15);
-    expect(realMargin(0.15)).toBe(0.15);
+  it('여유는 네 크기 모두 0.2m', () => {
+    expect(REAL_MARGIN).toBe(0.2);
+    expect(realNearest(1)).toBeCloseTo(HERONGI.reachH + 0.2);
   });
 
-  it('멀리 놓으면 그 자리에서 시작하고, 실제 크기 이상은 바닥에 세운다', () => {
-    const far = realPath(new Vector3(0, 0.7, -3), camera, 0.3, 0);
-    expect(far.nearest).toBeCloseTo(3);
-    expect(far.center.y).toBeCloseTo(0.7);
-    const real = realPath(new Vector3(0, 0.7, -3), camera, HERONGI.sitHeight, 0);
-    expect(real.center.y).toBe(0);
+  it('멀리 놓으면 그 자리에서 시작하고, 어느 크기든 누른 면 높이에 놓는다(바닥으로 내리지 않음)', () => {
+    for (const size of SIZES) {
+      const p = realPath(new Vector3(0, 0.7, -3), camera, size.sit ?? HERONGI.sitHeight);
+      expect(p.distance).toBeCloseTo(3);
+      expect(p.center.y).toBeCloseTo(0.7);
+    }
+  });
+
+  // 설계 23.1: 같은 자리를 눌렀을 때 화면 속 앉은 키(시야각)는 15cm < 30cm < 실제 크기 < 1m.
+  const seen = (sit: number, d: number, e: number) => Math.atan2(sit - e, d) - Math.atan2(-e, d);
+  for (const e of [0.2, 0.45, 0.8, 1.2, 1.6]) {
+    it(`높이 차 ${e}m: 누른 거리와 상관없이 15cm < 30cm < 실제 크기 < 1m 순으로 크게 보인다`, () => {
+      for (const D of [0.3, 0.5, 1, 1.5, 2, 3]) {
+        const cam = new Vector3(0.3, e, -0.2);
+        const anchor = new Vector3(0.3, 0, -0.2 - D);
+        const angles = [0.15, 0.3, HERONGI.sitHeight, 1].map((sit) => {
+          const p = realPath(anchor, cam, sit);
+          return seen(sit, p.distance, e);
+        });
+        for (let i = 1; i < angles.length; i++) expect(angles[i]!).toBeGreaterThan(angles[i - 1]!);
+      }
+    });
+  }
+
+  it('지금 자리를 지나는 새 원은 보는 사람 반대쪽으로 돈다(최소 거리 보정 없음)', () => {
+    const c = circleThrough({ x: 0.1, z: -0.3 }, { x: 0, z: 0 }, 0.2);
+    const sx = c.center.x + c.radius * Math.cos(c.angle);
+    const sz = c.center.z + c.radius * Math.sin(c.angle);
+    expect(sx).toBeCloseTo(0.1);
+    expect(sz).toBeCloseTo(-0.3);
+    expect(Math.hypot(c.center.x, c.center.z)).toBeGreaterThan(Math.hypot(0.1, 0.3));
   });
 });
 

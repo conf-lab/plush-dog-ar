@@ -19,10 +19,26 @@
     stage.enterEra(cam.position, 0, 0);
   } else {
     cam.position.set(0, 0.6, 0.2);
-    stage.putAt(new THREE.Vector3(0, 0, -0.3), cam.position, 0);
+    stage.putAt(new THREE.Vector3(0, 0, -0.3), cam.position);
   }
+  const world = (o) => { const p = new THREE.Vector3(); o.updateWorldMatrix(true, false); return o.getWorldPosition(p); };
   window.sim = { stage, cam, THREE, renderer, HERONGI,
-    gap() { const a = stage.actor; return Math.abs(Math.hypot(cam.position.x - a.center.x, cam.position.z - a.center.z) - a.radius) - HERONGI.rMax * a.scale; },
+    /** 보는 사람~원 위 가장 가까운 점 수평 거리에서 실측 수평 돌출(reachH × 배율)을 뺀 여유(현실 모드) */
+    gap() { const a = stage.actor; const o = a.brain.orbit; return Math.abs(Math.hypot(cam.position.x - o.center.x, cam.position.z - o.center.z) - o.radius) - HERONGI.reachH * a.group.children[0].scale.x; },
+    scale() { return stage.actor.group.children[0].scale.x; },
+    bone(name) { let b = null; stage.actor.group.traverse((o) => { if (o.isBone && o.name === name) b = o; }); return world(b); },
+    pos() { return world(stage.actor.group); },
+    /** 화면 좌표(NDC) */
+    ndc(v) { cam.updateMatrixWorld(); return v.clone().project(cam); },
+    /** NDC 한 점에서 쏜 광선이 헤롱이에 닿는가 */
+    hitAt(x, y) { stage.scene.updateMatrixWorld(true); cam.updateMatrixWorld(); const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x, y), cam); return stage.hit(r.ray); },
+    /** 몸 전체 정점(7개마다)을 화면에 투영한 세로 범위(NDC) */
+    screenHeight() {
+      stage.scene.updateMatrixWorld(true); cam.updateMatrixWorld();
+      let lo = Infinity, hi = -Infinity; const v = new THREE.Vector3();
+      stage.actor.group.traverse((o) => { if (!o.isSkinnedMesh) return; const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i += 7) { v.fromBufferAttribute(pos, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld).project(cam); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); } });
+      return hi - lo; },
     step(seconds, dt = 1 / 30) { for (let t = 0; t < seconds - 1e-9; t += dt) stage.update(dt, cam.position); renderer.render(stage.scene, cam); },
     aim(x, y, z) { cam.lookAt(x, y, z); renderer.render(stage.scene, cam); },
     look(yaw, pitch) { cam.rotation.set((pitch * Math.PI) / 180, (yaw * Math.PI) / 180, 0, 'YXZ'); renderer.render(stage.scene, cam); } };

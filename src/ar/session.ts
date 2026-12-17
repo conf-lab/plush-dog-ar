@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { HERONGI, LABELS, MOTIONS } from '../herongi';
+import { HERONGI, LABELS, MOTIONS, type Motion } from '../herongi';
+import { Gestures, type GestureKind } from './gesture';
 import { LostTimer } from './lost';
 import { SAFE_DISTANCE, Stage } from './stage';
 
@@ -7,6 +8,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const LOST_SECONDS = 1.5;
 /** 바닥 높이를 모르는 기기에서 가정하는 눈높이(m) */
 const EYE_HEIGHT = 1.3;
+/** 하트: 한 번에 최대 3개, 0.3초에 하나(설계 23.5) */
+const HEART_MAX = 3;
+const HEART_GAP = 300;
+const HEART_LIFE = 900;
 
 export async function arSupported(): Promise<boolean> {
   try {
@@ -87,6 +92,14 @@ class Run {
   private failure: unknown = null;
   /** 화면이 가려졌다가 돌아온 첫 프레임인가(그 프레임도 멈춤) */
   private resumed = false;
+  /** 쓰다듬기 입력(설계 24.2·25.3) */
+  private gestures = new Gestures();
+  private raycaster = new THREE.Raycaster();
+  private hearts = 0;
+  private heartAt = -Infinity;
+  private shownPressed: Motion | null | undefined = undefined;
+  /** 공룡 시대 진입 요청 번호. 늦게 끝난 예전 요청을 버린다(위치 재설정 뒤 다시 누른 경우 등). */
+  private eraToken = 0;
 
   constructor(
     private session: XRSession,
@@ -170,6 +183,7 @@ class Run {
         if (this.session.visibilityState !== 'visible') this.lost.hide(performance.now());
         this.reticle.visible = false;
         this.tapAt = -Infinity;
+        this.gestures.clear();
       },
       { signal: this.abort.signal },
     );
@@ -237,6 +251,17 @@ class Run {
         this.pressed();
       });
     }
+    // "손": 보는 사람 앞으로 와서 앞발을 내민다(설계 19). 위치를 모르면 어디로 올지 정할 수 없다.
+    this.on($('ar-hand'), () => {
+      if (!this.canMove) return;
+      if (!this.tracking) {
+        this.say('위치를 찾는 중이에요. 폰을 천천히 움직인 뒤 다시 눌러 주세요.', 4);
+        return;
+      }
+      this.stage.hand(this.cameraPos);
+      this.pressed();
+    });
+    this.setupPointers();
     this.on($('ar-exit'), () => this.end());
     this.on($('ar-here'), () => this.placeAhead());
     // 일부 기기는 덮개 위를 눌러도 select를 보내지 않으므로 화면 누르기도 함께 받는다.
@@ -257,6 +282,7 @@ class Run {
       this.refresh();
     });
     this.on($('ar-again'), () => {
+      this.gestures.clear();
       this.stage.unplace();
       this.refresh();
     });
@@ -274,10 +300,90 @@ class Run {
     this.refresh();
   }
 
-  /** 누른 동작 버튼 표시(착륙 중에도 사용자가 고른 동작을 보여 준다) */
+  /** 누른 동작 버튼 표시(착륙 중에도 사용자가 고른 동작을, 손 중에는 아무것도 눌리지 않은 것으로) */
   private pressed() {
-    const want = this.stage.actor?.flight.requested ?? 'idle';
+    const actor = this.stage.actor;
+    const want = actor ? actor.brain.pressed : 'idle';
+    if (want === this.shownPressed) return;
+    this.shownPressed = want;
     for (const m of MOTIONS) $(`ar-${m}`).setAttribute('aria-pressed', String(m === want));
+  }
+
+  /**
+   * 덮개 위 포인터를 쓰다듬기 대기열에 쌓는다. 버튼 줄과 안전 창에서 시작한 포인터는 받지 않는다.
+   * 판정은 다음 XR 프레임에서 그 프레임의 카메라·자세로 한다(설계 24.2).
+   */
+  private setupPointers() {
+    const opts = { signal: this.abort.signal };
+    const push = (kind: GestureKind) => (e: PointerEvent) => {
+      // 버튼 줄·안전 창에서 시작한 누르기와, 아직 쓰다듬을 수 없을 때(놓기 전 등) 시작한 누르기는 받지 않는다(설계 23.5).
+      if (kind === 'down' && ((e.target as Element).closest('.ar-bar') || !this.canPet)) return;
+      const took = this.gestures.push({ kind, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp });
+      if (took && kind === 'down') {
+        try {
+          this.ui.setPointerCapture(e.pointerId);
+        } catch {
+          // 캡처를 못 해도 이벤트는 덮개로 온다.
+        }
+      }
+    };
+    this.ui.addEventListener('pointerdown', push('down'), opts);
+    this.ui.addEventListener('pointermove', push('move'), opts);
+    this.ui.addEventListener('pointerup', push('up'), opts);
+    this.ui.addEventListener('pointercancel', push('cancel'), opts);
+    // 정상적으로 뗀 뒤의 lostpointercapture는 Gestures가 무시한다(이미 끝난 제스처).
+    this.ui.addEventListener('lostpointercapture', push('cancel'), opts);
+  }
+
+  /** 지금 쓰다듬을 수 있는가: 헤롱이가 있고, 위치를 알고, 안전 창·진입 중이 아님 */
+  private get canPet() {
+    return this.modelReady && this.stage.active && this.tracking && !this.entering && !this.ending && $('ar-safety').hidden;
+  }
+
+  /** 렌더 직후(이번 프레임 카메라·뼈 자세) 쌓인 포인터를 처리한다. */
+  private petCheck(time: number) {
+    if (!this.gestures.pending) return;
+    if (!this.canPet) {
+      this.gestures.clear();
+      return;
+    }
+    const cam = this.renderer.xr.getCamera().cameras[0];
+    if (!cam) {
+      this.gestures.clear();
+      return;
+    }
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    const rect = this.ui.getBoundingClientRect();
+    const ndc = new THREE.Vector2();
+    const hit = (x: number, y: number) => {
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      ndc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+      this.raycaster.setFromCamera(ndc, cam);
+      return this.stage.hit(this.raycaster.ray);
+    };
+    for (const pet of this.gestures.process(hit)) {
+      this.stage.touch();
+      this.heart(pet.x - rect.left, pet.y - rect.top, time);
+    }
+    this.pressed();
+  }
+
+  /** 쓰다듬은 자리에 하트가 잠깐 떠오른다(누르기를 막지 않음). */
+  private heart(x: number, y: number, time: number) {
+    if (this.hearts >= HEART_MAX || time - this.heartAt < HEART_GAP) return;
+    this.heartAt = time;
+    this.hearts++;
+    const el = document.createElement('span');
+    el.className = 'ar-heart';
+    el.textContent = '💛';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    this.ui.append(el);
+    window.setTimeout(() => {
+      el.remove();
+      this.hearts--;
+    }, HEART_LIFE);
   }
 
   private get bars() {
@@ -285,6 +391,7 @@ class Run {
   }
 
   private openSafety() {
+    this.gestures.clear();
     for (const b of this.bars) b.inert = true;
     $('ar-safety').hidden = false;
     $('ar-safety-no').focus();
@@ -327,6 +434,8 @@ class Run {
   private async enterEra() {
     if (this.entering || this.stage.place === 'era') return;
     this.entering = true;
+    const mine = ++this.eraToken;
+    this.gestures.clear();
     this.refresh();
     let ok = true;
     try {
@@ -334,7 +443,7 @@ class Run {
     } catch {
       ok = false;
     }
-    if (this.ended || this.ending || !this.entering) return;
+    if (this.ended || this.ending || !this.entering || mine !== this.eraToken) return;
     this.entering = false;
     this.refresh();
     if (document.activeElement === $('ar-exit')) $('ar-place').focus();
@@ -351,6 +460,7 @@ class Run {
     this.eraOrigin.copy(this.cameraPos);
     this.lost.reset();
     const floor = this.floorY ?? this.cameraPos.y - EYE_HEIGHT;
+    this.gestures.clear();
     this.stage.enterEra(this.cameraPos, Math.atan2(-dir.x, -dir.z), floor);
     this.refresh();
     this.say('제자리에서 폰을 돌려 둘러보세요. 걸어 다니지 마세요!', 5);
@@ -359,6 +469,7 @@ class Run {
   private leaveEra(reason = '', lostTrack = false) {
     // 위치를 놓친 채(또는 오래 놓쳤다가) 돌아오면 예전 자리 기준으로 헤롱이를 다시 세울 수 없으니, 다시 놓게 한다.
     if (lostTrack || !this.tracking) this.stage.unplace();
+    this.gestures.clear();
     this.stage.leaveEra();
     this.refresh();
     if (reason) this.say(reason, 5);
@@ -368,10 +479,12 @@ class Run {
   private onReset = () => {
     if (this.ended) return;
     // 진행 중인 전환과 이전 좌표를 모두 버리고 새 프레임을 기다린다.
+    this.eraToken++;
     this.entering = false;
     this.tracking = false;
     this.reticle.visible = false;
     this.tapAt = -Infinity;
+    this.gestures.clear();
     // 예전 좌표의 바닥 높이·시간 기준도 버린다.
     this.floorY = null;
     this.searching = 0;
@@ -398,7 +511,7 @@ class Run {
   };
 
   private put(point: THREE.Vector3) {
-    this.stage.putAt(point, this.cameraPos, this.floorY);
+    this.stage.putAt(point, this.cameraPos);
     this.reticle.visible = false;
     this.tapAt = -Infinity;
     this.refresh();
@@ -442,7 +555,10 @@ class Run {
     this.reticle.visible = false;
     // 위치를 제대로 모를 때는 놓을 자리를 찾지 않고, 앞서 누른 자리도 버린다.
     if (this.tracking) this.stage.setViewer(this.cameraPos);
-    else this.tapAt = -Infinity;
+    else {
+      this.tapAt = -Infinity;
+      this.gestures.clear();
+    }
     if (this.stage.place === 'era') {
       const tooLong = this.lost.frame(time, this.tracking);
       const moved = Math.hypot(this.cameraPos.x - this.eraOrigin.x, this.cameraPos.z - this.eraOrigin.z);
@@ -460,6 +576,9 @@ class Run {
     this.resumed = !visible;
     this.stage.update(dt, this.cameraPos);
     this.renderer.render(this.stage.scene, this.camera);
+    this.petCheck(time);
+    // 쓰다듬기·손이 끝나 이전 동작으로 돌아가면 버튼 표시도 바꾼다.
+    this.pressed();
   };
 
   /** 결과의 위쪽 축이 하늘을 향하는 면(책상, 바닥)을 고른다. 오래 못 찾으면 눈보다 아래의 점도 받는다. */
@@ -502,6 +621,8 @@ class Run {
     // 화면과 버튼부터 되돌려, 뒤의 정리가 실패해도 다시 쓸 수 있게 한다.
     clearTimeout(this.messageTimer);
     this.abort.abort();
+    this.gestures.clear();
+    for (const h of this.ui.querySelectorAll('.ar-heart')) h.remove();
     this.closeSafety();
     this.ui.hidden = true;
     this.session.removeEventListener('select', this.onSelect);

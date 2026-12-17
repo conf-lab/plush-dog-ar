@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="강아지 인형 헤롱이를 내 책상 위에 3D로 불러옵니다. 걷고, 뛰고, 날아요." />
+    <meta name="description" content="강아지 인형 헤롱이를 내 책상 위에 3D로 불러옵니다. 걷고, 뛰고, 날고, 손도 줘요." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐶</text></svg>" />
     <title>책상 위 헤롱이</title>
     <script type="module" src="/src/main.ts"></script>
@@ -17,7 +17,7 @@
       <section id="stage">
         <header>
           <h2 id="name">헤롱이</h2>
-          <p id="intro">황금빛 털에 분홍 리본을 단 강아지 인형이에요. 귀를 펄럭이면 하늘을 날 수도 있대요.</p>
+          <p id="intro">황금빛 털에 분홍 리본을 단 강아지 인형이에요. 귀를 펄럭이면 하늘을 날 수도 있대요. 헤롱이를 눌러 쓰다듬어 보세요.</p>
         </header>
 
         <model-viewer
@@ -27,7 +27,7 @@
           ar-modes="scene-viewer quick-look"
           ar-placement="floor"
           camera-controls
-          camera-orbit="35deg 75deg auto"
+          camera-orbit="0deg 78deg auto"
           interaction-prompt="none"
           touch-action="pan-y"
           shadow-intensity="1"
@@ -42,12 +42,13 @@
           <button type="button" id="move-walk" aria-pressed="false">걷기</button>
           <button type="button" id="move-run" aria-pressed="false">뛰기</button>
           <button type="button" id="move-fly" aria-pressed="false">날기</button>
+          <button type="button" id="move-hand">손</button>
         </fieldset>
 
         <button type="button" id="ar" hidden>내 공간에서 보기</button>
         <p id="ar-simple" hidden>
           이 기기에서는 간단한 AR로 열려요. 안드로이드는 앉아서 쉬는 헤롱이만, 아이폰은 서 있는 모습으로 멈춘 헤롱이만 보여요.
-          걷기·뛰기·날기는 안드로이드 Chrome의 AR에서 볼 수 있어요.
+          걷기·뛰기·날기·손·쓰다듬기는 안드로이드 Chrome의 AR에서 할 수 있어요.
         </p>
         <p id="ar-note" hidden>
           이 기기나 브라우저에서는 AR을 쓸 수 없어요. 휴대폰의 Chrome(안드로이드)이나 Safari(아이폰)로 열어 보세요.
@@ -59,7 +60,7 @@
         </dl>
       </section>
 
-      <footer>헤롱이 3D 모델은 인형 사진을 보고 Blender로 만들었어요. 공룡 시대 배경 그림은 AI로 만들었어요.</footer>
+      <footer>헤롱이 3D 모델은 인형 사진을 바탕으로 AI가 그린 그림(Codex)에서 AI 3D 생성(Higgsfield Hunyuan3D)으로 만들고, Blender로 뼈대와 동작을 넣었어요. 공룡 시대 배경 그림도 AI로 만들었어요.</footer>
     </main>
 
     <div id="ar-ui" hidden>
@@ -80,6 +81,7 @@
           <button type="button" id="ar-walk" aria-pressed="false"></button>
           <button type="button" id="ar-run" aria-pressed="false"></button>
           <button type="button" id="ar-fly" aria-pressed="false"></button>
+          <button type="button" id="ar-hand">손</button>
         </div>
       </div>
       <div class="ar-bar" id="ar-safety" role="alertdialog" aria-modal="true" aria-labelledby="ar-safety-text" hidden>

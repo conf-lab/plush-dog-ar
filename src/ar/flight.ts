@@ -23,6 +23,11 @@ export class Flight {
     return this.h < 0.05 * this.sit;
   }
 
+  /** 완전히 땅에 있음(보이는 동작이 땅 동작이고 높이·목표가 정확히 0). 손·쓰다듬기는 이때 시작한다(설계 24.4). */
+  get grounded() {
+    return this.visible !== 'fly' && this.h === 0 && this.H === 0;
+  }
+
   request(m: Motion) {
     this.requested = m;
     if (m === 'fly') {

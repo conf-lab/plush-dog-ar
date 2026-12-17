@@ -837,4 +837,5 @@ def main():
     print('OUT', path, os.path.getsize(path))
 
 
-main()
+if __name__ == "__main__":
+    main()

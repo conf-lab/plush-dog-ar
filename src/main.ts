@@ -2,7 +2,7 @@ import '@google/model-viewer';
 import type { ModelViewerElement } from '@google/model-viewer';
 import './style.css';
 import { arSupported, runAR } from './ar/session';
-import { MOTIONS, modelUrl, type Motion } from './herongi';
+import { HERONGI, MOTIONS, modelUrl, type Clip, type Motion, type Side } from './herongi';
 
 const $ = <T extends Element>(selector: string): T => {
   const el = document.querySelector<T>(selector);
@@ -17,6 +17,7 @@ const arButton = $<HTMLButtonElement>('#ar');
 const arNote = $<HTMLElement>('#ar-note');
 const arSimple = $<HTMLElement>('#ar-simple');
 const moves = $<HTMLFieldSetElement>('#moves');
+const handButton = $<HTMLButtonElement>('#move-hand');
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -26,6 +27,13 @@ let webxr = false;
 let checked = false;
 let failures = 0;
 let noteTimer = 0;
+/** 고른 동작(단발 클립이 끝나면 돌아갈 곳) */
+let chosen: Motion = 'idle';
+/** 요청마다 오르는 번호. 늦게 온 finished·updateComplete를 버리는 데 쓴다(설계 24.5·25.1). */
+let token = 0;
+/** 지금 틀고 있는 단발 클립과 그것을 시작한 번호 */
+let once: { clip: Clip; token: number } | null = null;
+let sides: Side[] = [];
 
 /** AR 지원 검사는 비동기라 모델을 다 불러온 뒤에도 바뀔 수 있다. */
 function refreshAR() {
@@ -37,14 +45,40 @@ function refreshAR() {
 }
 
 function setMotion(next: Motion) {
+  token++;
+  once = null;
+  chosen = next;
   for (const m of MOTIONS) $(`#move-${m}`).setAttribute('aria-pressed', String(m === next));
   viewer.animationName = next;
+}
+
+/** 단발 클립(쓰다듬기·손)을 처음부터 한 번 틀고, 끝나면 고른 동작으로 돌아간다. */
+async function playOnce(clip: Clip) {
+  const mine = ++token;
+  once = { clip, token: mine };
+  viewer.pause();
+  viewer.animationName = clip;
+  await viewer.updateComplete;
+  if (mine !== token) return; // 그사이 다른 요청이 왔다
+  viewer.currentTime = 0;
+  viewer.play({ repetitions: 1, pingpong: false });
+}
+
+/** 같은 손 세 번 연속은 피한다(설계 19). */
+function pickSide(): Side {
+  const [a, b] = sides.slice(-2);
+  let side: Side = Math.random() < 0.5 ? 'L' : 'R';
+  if (a && a === b && side === a) side = a === 'L' ? 'R' : 'L';
+  sides = [...sides.slice(-1), side];
+  return side;
 }
 
 /** 움직임을 줄이도록 설정했으면 저절로 다시 움직이지 않는다. */
 function resume() {
   if (!viewer.loaded || busyAR) return;
   if (reducedMotion.matches) viewer.pause();
+  // 단발 동작(손·쓰다듬기) 중이면 한 번만 트는 설정을 지킨다(그냥 play()는 무한 반복으로 바꾼다).
+  else if (once && once.token === token) viewer.play({ repetitions: 1, pingpong: false });
   else viewer.play();
 }
 
@@ -53,6 +87,8 @@ function load() {
   const base = modelUrl();
   const url = failures ? `${base}?retry=${failures}` : base;
   loading = true;
+  token++;
+  once = null;
   moves.disabled = true;
   retry.hidden = true;
   arButton.hidden = true;
@@ -68,6 +104,40 @@ for (const m of MOTIONS) {
     viewer.play();
   });
 }
+
+handButton.addEventListener('click', () => {
+  if (!viewer.loaded) return;
+  void playOnce(pickSide() === 'L' ? 'pawL' : 'pawR');
+});
+
+viewer.addEventListener('finished', () => {
+  const o = once;
+  if (!o || o.token !== token || viewer.animationName !== o.clip) return;
+  if (viewer.currentTime < HERONGI.seconds[o.clip] - 0.05) return;
+  setMotion(chosen);
+  resume();
+});
+
+// 모델을 톡 누르면 쓰다듬기(회전 드래그와 구분: 6px 이하, 0.5초 이내, 설계 23.6).
+let press: { id: number; x: number; y: number; t: number; dev: number } | null = null;
+viewer.addEventListener('pointerdown', (e) => {
+  if (!press) press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dev: 0 };
+});
+viewer.addEventListener('pointermove', (e) => {
+  if (press && e.pointerId === press.id) press.dev = Math.max(press.dev, Math.hypot(e.clientX - press.x, e.clientY - press.y));
+});
+viewer.addEventListener('pointercancel', (e) => {
+  if (press && e.pointerId === press.id) press = null;
+});
+viewer.addEventListener('pointerup', (e) => {
+  const p = press;
+  if (!p || e.pointerId !== p.id) return;
+  press = null;
+  const dev = Math.max(p.dev, Math.hypot(e.clientX - p.x, e.clientY - p.y));
+  if (!viewer.loaded || loading || busyAR || dev > 6 || e.timeStamp - p.t > 500) return;
+  if (!viewer.positionAndNormalFromPoint(e.clientX, e.clientY)) return;
+  void playOnce('pet');
+});
 
 retry.addEventListener('click', () => !loading && load());
 
