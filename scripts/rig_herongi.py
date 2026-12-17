@@ -395,7 +395,47 @@ def bind(ob, arm, bones, L):
 
 
 # ---------- 새 동작 ----------
+# 날기 귀(설계 27절): 실사 귀는 길고 넓어 옆으로 크게 펼치면 코끼리 귀처럼 보인다.
+# 뒤로 젖혀 바람에 날리듯 두고, 펼침·퍼덕임은 작게. 값: 펼침(도), 젖힘(도), 퍼덕임(도), 끝마디 추가 젖힘(도)
+FLY_EARS = tuple(float(v) for v in os.environ.get('HERONGI_FLY_EARS', '20,2,14,10').split(','))
+
+
+RUN_EARS = tuple(float(v) for v in os.environ.get('HERONGI_RUN_EARS', '8,6').split(','))
+
+
 class Anim(mh.Animator):
+    RUN_EARS = RUN_EARS
+    def fly(self, lift):
+        """상상한 날기: 몸을 쭉 펴고(슈퍼맨 자세) 귀는 뒤로 젖혀 바람에 날리며 작게 퍼덕인다."""
+        out, back, flap, tip = FLY_EARS
+        print('FLY_EARS', FLY_EARS, 'RUN_EARS', RUN_EARS)
+        K = self.K
+        self.new_action('fly')
+        T = 1.0  # 퍼덕임 두 번
+        F = round(T * FPS)
+        for f in range(F + 1):
+            p = f / F
+            w = math.sin(TAU * 2 * p)
+            hz = lift + 0.012 * K * math.sin(TAU * 2 * p - 1.2)
+            self.rot(f, 'root')
+            self.rot(f, 'hips', x=-4 + 1.5 * w, loc=(0, 0, hz))
+            self.rot(f, 'spine', x=1.0 * w)
+            self.rot(f, 'chest', x=-1.5)
+            self.rot(f, 'neck', x=-8)
+            self.rot(f, 'head', x=-6 + 2 * w)
+            self.tail(f, p * 2, 10, lift=-35)
+            for n, sg in (('L', 1), ('R', -1)):
+                k = math.sin(TAU * 2 * p)
+                k2 = math.sin(TAU * 2 * p - 0.9)
+                # 끝마디는 뿌리보다 늦게 따라와 천처럼 나부낀다
+                self.rot(f, f'ear1.{n}', x=-back, y=-sg * (out + flap * k))
+                self.rot(f, f'ear2.{n}', x=-tip + 0.6 * flap * k2, y=-sg * (0.2 * out + 0.5 * flap * k2))
+            for n in 'LR':
+                self.foot(f, 'f', n, -0.11 * K, hz + 0.1 * K, pitch=-70)
+                self.foot(f, 'h', n, 0.12 * K, hz + 0.09 * K, pitch=75)
+        self.stash()
+        return F
+
     def pet(self, P):
         """쓰다듬기(반복 2초): 고개를 기울여 기대고, 꼬리를 빠르게 흔들고, 몸을 살랑, 귀를 뒤로."""
         self.new_action('pet')

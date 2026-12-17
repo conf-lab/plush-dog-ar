@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [src = 'work/out2/herongi.glb', meta = 'work/out2/model.json', outDir = 'src/models'] = process.argv.slice(2);
+const [src = 'work/out3/herongi.glb', meta = 'work/out3/model.json', outDir = 'src/models'] = process.argv.slice(2);
 // 시험용으로 PREP_LIMIT_BYTES로 줄일 수만 있다(늘릴 수는 없음).
 const MAX_BYTES = 3 * 1024 * 1024;
 const testLimit = Number(process.env.PREP_LIMIT_BYTES);

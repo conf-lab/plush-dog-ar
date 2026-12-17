@@ -447,6 +447,8 @@ class Animator:
             lag = TAU * phase - j * 0.55
             self.rot(f, f'tail{j}', x=xs[j] + lift / 4, z=wag * (0.7 + 0.2 * j) * math.sin(lag))
 
+    RUN_EARS = (14, 10)  # 뛸 때 귀 앞뒤 출렁(도), 뒤로 젖힘(도). 실사 모델은 rig_herongi.py가 바꾼다.
+
     def ears(self, f, phase, swing, out=0.0, back=0.0, flap=0.0):
         """귀: swing 앞뒤 출렁, out 옆으로 펼침(도), back 뒤로 젖힘, flap 위아래 퍼덕임"""
         for n, s in (('L', 1), ('R', -1)):
@@ -572,7 +574,7 @@ class Animator:
                 self.rot(f, 'neck', x=2.5 * s2, z=-1.5 * s1)
                 self.rot(f, 'head', x=-2.0 * s2, z=-1.5 * s1)
             self.tail(f, p * (1 if running else 2), 14 if running else 20, lift=-20 if running else -8)
-            self.ears(f, p * (1 if running else 2), 14 if running else 7, back=10 if running else 0)
+            self.ears(f, p * (1 if running else 2), self.RUN_EARS[0] if running else 7, back=self.RUN_EARS[1] if running else 0)
             for leg, n in self.legs:
                 u = (p - offs[(leg, n)]) % 1.0
                 if u < duty:
